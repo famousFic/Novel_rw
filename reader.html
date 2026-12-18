@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>小说阅读器</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{font-family:-apple-system,Roboto,sans-serif;background:#1e1e1e;color:#d4d4d4;height:100vh;overflow:hidden;font-size:18px}
+#app{display:flex;height:100vh;flex-direction:row}
+#sidebar{width:118px;min-width:118px;background:#252526;display:flex;flex-direction:column;border-right:1px solid #3e3e42}
+#sidebar-header{padding:8px;border-bottom:1px solid #3e3e42}
+#sidebar-header button{width:100%;padding:7px;margin-bottom:5px;background:#0e639c;color:#fff;border:none;border-radius:3px;font-size:12px}
+#path-box{padding:6px 8px;border-bottom:1px solid #3e3e42;font-size:10px;color:#888;word-break:break-all;max-height:60px;overflow-y:auto}
+#chapter-list{flex:1;overflow-y:auto;list-style:none}
+#chapter-list li{padding:9px 6px;cursor:pointer;border-bottom:1px solid #333;text-align:center;font-size:14px}
+#chapter-list li.active{background:#094771;color:#fff}
+#pagination{padding:6px;border-top:1px solid #3e3e42;display:flex;justify-content:space-between;align-items:center;font-size:11px}
+#pagination button{background:#3e3e42;color:#ccc;border:none;padding:4px 7px;border-radius:2px;font-size:11px}
+#pagination button:disabled{opacity:.3}
+#main{flex:1;display:flex;flex-direction:column;overflow:hidden}
+#main-header{padding:8px 10px;background:#2d2d30;border-bottom:1px solid #3e3e42;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#main-header button{padding:5px 10px;background:#3e3e42;color:#ccc;border:none;border-radius:3px;font-size:12px}
+#main-header button.active{background:#0e639c;color:#fff}
+#main-header button.primary{background:#0e639c;color:#fff}
+#file-name{font-size:11px;color:#888;flex:1;word-break:break-all;min-width:60px}
+#status{font-size:11px;color:#4ec94e;min-width:50px;text-align:right}
+#editor-area{flex:1;overflow-y:auto;padding:10px;background:#1e1e1e}
+#editor{width:100%;min-height:100%;background:transparent;color:#fff;border:none;outline:none;resize:none;font-size:18px;line-height:1.8;font-family:inherit}
+#preview{display:none;color:#fff;font-size:18px;line-height:1.8;white-space:pre-wrap;word-wrap:break-word}
+#modal-overlay{display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.7);z-index:1000;justify-content:center;align-items:center}
+#modal{background:#2d2d30;padding:18px;border-radius:8px;width:85%;max-width:320px}
+#modal h3{margin-bottom:10px;font-size:15px}
+#modal input{width:100%;padding:8px;background:#1e1e1e;color:#fff;border:1px solid #555;border-radius:4px;font-size:14px;margin-bottom:10px}
+#modal-buttons{display:flex;gap:8px;justify-content:flex-end}
+#modal-buttons button{padding:6px 14px;border:none;border-radius:4px;font-size:13px}
+#modal-ok{background:#0e639c;color:#fff}
+#modal-cancel{background:#555;color:#ccc}
+::-webkit-scrollbar{width:5px}
+::-webkit-scrollbar-thumb{background:#555;border-radius:3px}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="sidebar">
+    <div id="sidebar-header">
+      <button onclick="pickFile()">📂 打开TXT</button>
+      <button onclick="addChapter()">➕ 新章节</button>
+    </div>
+    <div id="path-box">未打开</div>
+    <ul id="chapter-list"></ul>
+    <div id="pagination" style="display:none">
+      <button id="prev-page" onclick="prevPage()">◀</button>
+      <span id="page-info">1/1</span>
+      <button id="next-page" onclick="nextPage()">▶</button>
+    </div>
+  </div>
+  <div id="main">
+    <div id="main-header">
+      <button id="btn-edit" class="active" onclick="switchMode('edit')">📝 编辑</button>
+      <button id="btn-preview" onclick="switchMode('preview')">👁 预览</button>
+      <button class="primary" onclick="saveCurrent()">💾 保存</button>
+      <span id="file-name">未打开文件</span>
+      <span id="status"></span>
+    </div>
+    <div id="editor-area">
+      <textarea id="editor" placeholder="点「打开TXT」选择小说文件"></textarea>
+      <div id="preview"></div>
+    </div>
+  </div>
+</div>
+
+<div id="modal-overlay">
+  <div id="modal">
+    <h3>新增章节</h3>
+    <input id="modal-input" type="text" placeholder="例如：第三十三章">
+    <div id="modal-buttons">
+      <button id="modal-cancel" onclick="closeModal()">取消</button>
+      <button id="modal-ok" onclick="confirmAddChapter()">确定</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ===== 状态 ===== */
+let chapters=[], cur=-1, page=0, pageSize=100, fileName='', filePath='', mode='edit', fontSize=18, dirty=false;
+const CN={0:'零',1:'一',2:'二',3:'三',4:'四',5:'五',6:'六',7:'七',8:'八',9:'九'};
+
+/* ===== Base64 → UTF-8 字符串 ===== */
+function b64ToUtf8(b64){
+  const bin=atob(b64); const buf=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++) buf[i]=bin.charCodeAt(i);
+  if(window.TextDecoder) return new TextDecoder('utf-8').decode(buf);
+  let s='';for(let i=0;i<buf.length;i++)s+=String.fromCharCode(buf[i]);
+  try{return decodeURIComponent(escape(s));}catch(e){return s;}
+}
+function utf8ToB64(str){
+  const buf=new TextEncoder().encode(str); let bin='';
+  for(let i=0;i<buf.length;i++) bin+=String.fromCharCode(buf[i]);
+  return btoa(bin);
+}
+function numToCn(n){
+  if(n<=10) return CN[n];
+  if(n<20) return '十'+(n%10?CN[n%10]:'');
+  if(n<100){const t=Math.floor(n/10);return (t>1?CN[t]:'')+'十'+(n%10?CN[n%10]:'');}
+  if(n<1000){
+    const h=Math.floor(n/100),r=n%100;
+    let s=CN[h]+'百';
+    if(r===0)return s;
+    if(r<10)return s+'零'+CN[r];
+    return s+numToCn(r);
+  }
+  return String(n);
+}
+function cnToNum(s){
+  if(/^\d+$/.test(s)) return parseInt(s);
+  const map={'零':0,'〇':0,'一':1,'二':2,'两':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9,'十':10,'百':100,'千':1000,'万':10000};
+  let r=0,t=0;
+  for(const ch of s){const v=map[ch];if(v===undefined)continue;
+    if(v>=10){r+=(t||1)*v;t=0;}else t=v;}
+  return r+t;
+}
+
+/* ===== 解析章节 ===== */
+function parseChapters(text){
+  if(text.charCodeAt(0)===0xFEFF) text=text.slice(1);
+  const lines=text.split(/\r?\n/);
+  const re=/^\s*第\s*([零〇一二三四五六七八九十百千万\d]+)\s*章\s*(.*)$/;
+  const out=[]; let curNum=0,curTitle='',buf=[],inC=false,start=0;
+  for(let i=0;i<lines.length;i++){
+    const m=lines[i].trim().match(re);
+    if(m){
+      if(inC) out.push({num:curNum,title:curTitle,content:buf.join('\n').trim(),s:start,e:i-1});
+      curNum=cnToNum(m[1]); curTitle=lines[i].trim(); buf=[]; inC=true; start=i;
+    } else if(inC) buf.push(lines[i]);
+  }
+  if(inC) out.push({num:curNum,title:curTitle,content:buf.join('\n').trim(),s:start,e:lines.length-1});
+  if(out.length===0) out.push({num:1,title:'全文',content:text.trim(),s:0,e:lines.length-1});
+  return out;
+}
+
+/* ===== 渲染 ===== */
+function renderList(){
+  const ul=document.getElementById('chapter-list'); ul.innerHTML='';
+  const tp=Math.max(1,Math.ceil(chapters.length/pageSize));
+  const st=page*pageSize, en=Math.min(st+pageSize,chapters.length);
+  for(let i=st;i<en;i++){
+    const li=document.createElement('li');
+    li.textContent=chapters[i].num; li.title=chapters[i].title;
+    li.onclick=()=>sel(i);
+    if(i===cur) li.className='active';
+    ul.appendChild(li);
+  }
+  const pg=document.getElementById('pagination');
+  if(tp>1){pg.style.display='flex';document.getElementById('page-info').textContent=(page+1)+'/'+tp;
+    document.getElementById('prev-page').disabled=page===0;
+    document.getElementById('next-page').disabled=page>=tp-1;}
+  else pg.style.display='none';
+}
+function prevPage(){if(page>0){page--;renderList();}}
+function nextPage(){page++;renderList();}
+function sel(i){
+  if(cur>=0&&mode==='edit') chapters[cur].content=document.getElementById('editor').value;
+  cur=i; renderList();
+  const c=chapters[i];
+  document.getElementById('editor').value=c.content;
+  document.getElementById('preview').textContent=c.title+'\n\n'+c.content;
+  document.getElementById('file-name').textContent=fileName+' → '+c.title;
+}
+function switchMode(m){
+  mode=m;
+  document.getElementById('btn-edit').className=m==='edit'?'active':'';
+  document.getElementById('btn-preview').className=m==='preview'?'active':'';
+  document.getElementById('editor').style.display=m==='edit'?'block':'none';
+  document.getElementById('preview').style.display=m==='preview'?'block':'none';
+  if(cur>=0){ if(m==='edit') document.getElementById('editor').value=chapters[cur].content;
+             else document.getElementById('preview').textContent=chapters[cur].title+'\n\n'+chapters[cur].content; }
+}
+
+/* ===== 拼装全文 ===== */
+function buildText(){
+  let o='';
+  for(const c of chapters){ o+=c.title+'\n'+(c.content||'')+'\n\n'; }
+  return o.replace(/\s+$/,'')+'\n';
+}
+
+/* ===== 文件操作（走 Native 桥） ===== */
+function pickFile(){
+  if(window.Native) Native.pickFile();
+  else document.getElementById('fp').click();
+}
+function loadText(txt,name,path){
+  chapters=parseChapters(txt); cur=-1; page=0;
+  fileName=name||'未命名.txt'; filePath=path||'';
+  document.getElementById('file-name').textContent=fileName;
+  document.getElementById('path-box').textContent=filePath||'（选择的文件）';
+  document.getElementById('editor').value='';document.getElementById('preview').textContent='';
+  renderList(); status('已加载 '+chapters.length+' 章');
+}
+function saveCurrent(){
+  if(cur<0){status('请先选章节');return;}
+  if(mode==='edit') chapters[cur].content=document.getElementById('editor').value;
+  const txt=buildText();
+  if(window.Native){
+    const r=Native.saveFile(filePath, utf8ToB64(txt));
+    if(r&&r.indexOf('OK')===0){ status('保存成功'); dirty=false; }
+    else { status('保存失败'); alert(r||'保存失败'); }
+  } else {
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob(['\uFEFF'+txt],{type:'text/plain;charset=utf-8'}));
+    a.download=fileName||'novel.txt'; document.body.appendChild(a); a.click();
+    document.body.removeChild(a); status('已下载');
+  }
+}
+function status(m){const s=document.getElementById('status');s.textContent=m;setTimeout(()=>{if(s.textContent===m)s.textContent='';},3000);}
+
+/* ===== 新增章节 ===== */
+function addChapter(){
+  const mx=chapters.reduce((a,c)=>Math.max(a,c.num),0);
+  document.getElementById('modal-input').value='第'+numToCn(mx+1)+'章';
+  document.getElementById('modal-overlay').style.display='flex';
+  setTimeout(()=>document.getElementById('modal-input').focus(),100);
+}
+function closeModal(){document.getElementById('modal-overlay').style.display='none';}
+function confirmAddChapter(){
+  const v=document.getElementById('modal-input').value.trim();
+  if(!v) return;
+  const m=v.match(/第\s*([零〇一二三四五六七八九十百千万\d]+)\s*章/);
+  let num=chapters.reduce((a,c)=>Math.max(a,c.num),0)+1;
+  if(m) num=cnToNum(m[1]);
+  const title=m?v.trim():'第'+v+'章';
+  chapters.push({num,title,content:'',s:0,e:0});
+  chapters.sort((a,b)=>a.num-b.num);
+  page=Math.floor(chapters.findIndex(c=>c.num===num)/pageSize);
+  renderList(); sel(chapters.findIndex(c=>c.num===num)); switchMode('edit');
+  closeModal(); status('已新增 '+title);
+}
+
+/* ===== Native → JS 回调 ===== */
+function Native_onFileLoaded(name,b64,path){
+  try{ loadText(b64ToUtf8(b64), name, path); }
+  catch(e){ alert('解析失败：'+e.message); }
+}
+
+/* ===== 缩放 ===== */
+document.addEventListener('keydown',e=>{
+  if(e.ctrlKey&&(e.key==='='||e.key==='+')){fontSize+=2;applyFs();e.preventDefault();}
+  if(e.ctrlKey&&e.key==='-'){fontSize=Math.max(12,fontSize-2);applyFs();e.preventDefault();}
+});
+function applyFs(){document.getElementById('editor').style.fontSize=fontSize+'px';document.getElementById('preview').style.fontSize=fontSize+'px';}
+
+/* ===== 滑动翻章 ===== */
+let sx=0;
+const ea=document.getElementById('editor-area');
+ea.addEventListener('touchstart',e=>{sx=e.touches[0].clientX;},{passive:true});
+ea.addEventListener('touchend',e=>{
+  if(cur<0)return; const dx=e.changedTouches[0].clientX-sx;
+  if(Math.abs(dx)>80){ if(dx>0&&cur>0)sel(cur-1); else if(dx<0&&cur<chapters.length-1)sel(cur+1); }
+},{passive:true});
+
+/* ===== 返回键确认 ===== */
+window.addEventListener('beforeunload',()=>{ if(cur>=0&&mode==='edit') chapters[cur].content=document.getElementById('editor').value; });
+</script>
+</body>
+</html>
