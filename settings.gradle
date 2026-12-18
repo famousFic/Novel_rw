@@ -1,0 +1,2 @@
+rootProject.name = "NovelReaderWebView"
+include ':app'
