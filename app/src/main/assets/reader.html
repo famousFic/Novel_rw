@@ -198,21 +198,30 @@ function loadText(txt,name,path){
   document.getElementById('editor').value='';document.getElementById('preview').textContent='';
   renderList(); status('已加载 '+chapters.length+' 章');
 }
+
 function saveCurrent(){
   if(cur<0){status('请先选章节');return;}
   if(mode==='edit') chapters[cur].content=document.getElementById('editor').value;
   const txt=buildText();
-  if(window.Native){
-    const r=Native.saveFile(filePath, utf8ToB64(txt));
-    if(r&&r.indexOf('OK')===0){ status('保存成功'); dirty=false; }
-    else { status('保存失败'); alert(r||'保存失败'); }
+  if(window.Android){
+    // 走 Native 桥：Base64 传给 Java，Java 弹出系统保存对话框
+    Android.saveFile(utf8ToB64(txt), fileName || 'novel.txt');
+    status('请选择保存位置');
   } else {
+    // 浏览器 fallback
     const a=document.createElement('a');
     a.href=URL.createObjectURL(new Blob(['\uFEFF'+txt],{type:'text/plain;charset=utf-8'}));
     a.download=fileName||'novel.txt'; document.body.appendChild(a); a.click();
     document.body.removeChild(a); status('已下载');
   }
 }
+
+// Native 回调保存结果
+window.onSaveResult = function(ok, err){
+  if(ok) status('保存成功');
+  else status('保存失败: ' + (err||''));
+};
+
 function status(m){const s=document.getElementById('status');s.textContent=m;setTimeout(()=>{if(s.textContent===m)s.textContent='';},3000);}
 
 /* ===== 新增章节 ===== */
