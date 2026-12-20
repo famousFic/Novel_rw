@@ -42,6 +42,7 @@ body{font-family:-apple-system,Roboto,sans-serif;background:#1e1e1e;color:#d4d4d
 </head>
 <body>
 <div id="app">
+<input type="file" id="fp" accept="text/plain,.txt" style="display:none">
   <div id="sidebar">
     <div id="sidebar-header">
       <button onclick="pickFile()">📂 打开TXT</button>
@@ -237,6 +238,20 @@ function confirmAddChapter(){
 }
 
 /* ===== Native → JS 回调 ===== */
+/* ===== 本地文件选择 ===== */
+document.getElementById('fp').addEventListener('change', function(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function() {
+    loadText(reader.result, file.name, file.name);
+  };
+  reader.readAsText(file, 'UTF-8');
+  // 清空 value 以便同一文件能再次选择
+  e.target.value = '';
+});
+
+
 function Native_onFileLoaded(name,b64,path){
   try{ loadText(b64ToUtf8(b64), name, path); }
   catch(e){ alert('解析失败：'+e.message); }
