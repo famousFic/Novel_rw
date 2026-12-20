@@ -203,10 +203,10 @@ function saveCurrent(){
   if(cur<0){status('请先选章节');return;}
   if(mode==='edit') chapters[cur].content=document.getElementById('editor').value;
   const txt=buildText();
-  if(window.Android){
-    // 走 Native 桥：Base64 传给 Java，Java 弹出系统保存对话框
-    Android.saveFile(utf8ToB64(txt), fileName || 'novel.txt');
-    status('请选择保存位置');
+  if(window.Android && window.Android.saveFile){
+    // 直接写回原文件，不弹对话框
+    Android.saveFile(utf8ToB64(txt));
+    status('保存中...');
   } else {
     // 浏览器 fallback
     const a=document.createElement('a');
@@ -216,11 +216,12 @@ function saveCurrent(){
   }
 }
 
-// Native 回调保存结果
+// 保存结果回调
 window.onSaveResult = function(ok, err){
-  if(ok) status('保存成功');
-  else status('保存失败: ' + (err||''));
+  if(ok) status('✓ 保存成功');
+  else status('✗ ' + (err || '保存失败'));
 };
+
 
 function status(m){const s=document.getElementById('status');s.textContent=m;setTimeout(()=>{if(s.textContent===m)s.textContent='';},3000);}
 
